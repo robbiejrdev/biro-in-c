@@ -1,0 +1,5 @@
+def fibonacci(n):
+    """Return the first n Fibonacci numbers."""
+    result = []
+    a, b = 0, 1
+    for _ in range(n):

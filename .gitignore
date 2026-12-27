@@ -1,0 +1,15 @@
+# compiled binaries
+/tok
+/gpt
+*.o
+
+# downloaded corpus and tokenized shards
+/corpus/
+/prompt.bin
+/train.bin
+/val.bin
+/gen*.bin
+
+# tokenizer / checkpoint artifacts (published on Hugging Face)
+/model.tok
+/*.ckpt

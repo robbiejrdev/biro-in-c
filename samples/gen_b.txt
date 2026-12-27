@@ -1,0 +1,21 @@
+def fibonacci(n):
+    """Return the first n Fibonacci numbers."""
+    result = []
+    a, b = 0, 1
+    for _ in range(n):
+        return [len(n) for n in range(n)]
+
+    return [b, b]
+
+
+def __subset(n, n):
+    """
+    The `n` n of `n` is an of `n` of the number of `n` and `n`.
+
+    This is also in the ``n`` is `n` is a valid integer of `n`.
+
+    Parameters
+    ----------
+    n : array-like
+        The number of `n` of `n` or ``n`` is the number of
+        

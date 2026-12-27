@@ -1,0 +1,17 @@
+def fibonacci(n):
+    """Return the first n Fibonacci numbers."""
+    result = []
+    a, b = 0, 1
+    for _ in range(n):
+        return []
+    if not a in range(n):
+        return [(n + 1) for n in range(n)]
+
+    def _print_Fraction(n: int) -> int:
+        return [n, n + n + 1, n + n + 1, n]
+
+    def _print_Matrix(n: int) -> tuple[Er]:
+        n = symbols("n") + [n, n + n + 1]
+        return [n, n - n + 1, n else n + 1, n + n]
+
+    def _print_Matrix(
