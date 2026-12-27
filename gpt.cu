@@ -664,7 +664,6 @@ static void layer_backward(Model *m, int l, float *dx, int B, int T) {
 // Assumes zeroed grads and computed forward + loss (logits now hold dlogits).
 static void backward(Model *m, const int *d_tokens, int B, int T) {
     int R = B * T;
-    size_t RD = (size_t)R * DIM;
     // LM head (tied to wte)
     gemm_dx(m->logits, m->wte->d, m->gA, R, VOCAB, DIM);        // dlnf_out
     gemm_dw(m->logits, m->lnf_out, m->wte->g, R, VOCAB, DIM);   // dWTE (overwrite)
@@ -981,6 +980,7 @@ static int cmd_gen(int argc, char **argv) {
     return 0;
 }
 
+#ifndef GPT_NO_MAIN
 int main(int argc, char **argv) {
     if (argc < 2) { usage(argv[0]); return 1; }
     if (!strcmp(argv[1], "train")) return cmd_train(argc, argv);
@@ -988,3 +988,4 @@ int main(int argc, char **argv) {
     usage(argv[0]);
     return 1;
 }
+#endif

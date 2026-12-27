@@ -1,6 +1,7 @@
 # compiled binaries
 /tok
 /gpt
+/biro
 *.o
 
 # downloaded corpus and tokenized shards

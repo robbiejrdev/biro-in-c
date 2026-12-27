@@ -19,6 +19,8 @@ Weights and tokenizer for this release are published on Hugging Face in
 | `download.py` | Python-only step: downloads tarballs of popular Python repos from GitHub until a 140 MB cap, keeps `.py` files, shuffles at file level, and joins them with `<\|endoftext\|>` separators into `corpus/corpus.txt` + `corpus/corpus_val.txt` (146.8 MB, 13,756 files from 19 repos for this release). |
 | `tokenizer.c` | Pure C byte-level BPE tokenizer: `train` (pair counts + stable-entry indexed max-heap merges over a hash table of unique chunks), `encode`, `decode`, `info`. |
 | `gpt.cu` | Pure CUDA C GPT: embeddings, LayerNorm, causal multi-head self-attention, GELU MLP, tied LM head, softmax cross-entropy, full hand-written backward pass, AdamW, checkpointing, sampling. |
+| `biro.cu` | Unified `biro` command-line program (`gen`, `repl`, `eval`, `tokenize`, `info`, `train`) linking `tokenizer.c` and `gpt.cu`. |
+| `Makefile` | Builds `biro` (default), plus the lower-level `tok` and `gpt` binaries. |
 | `run.sh` | Full pipeline in one script. |
 | `prompt.txt` | Example Python prompt for code generation. |
 | `samples/` | Generated Python samples from the released checkpoint. |
@@ -79,12 +81,53 @@ Token ids: `0 = <|endoftext|>`, `1..256 = raw bytes 0..255`, `257..4095 = merges
 On the Python corpus (32 MB used for merge learning): vocab 4096, **2.55 chars/token**,
 143 MB → 56,056,222 train tokens + 1,522,795 val tokens (tokenizer train 8.7 s, encode 8.5 s).
 
+## The `biro` CLI
+
+`biro` is a single standalone binary that combines the pure-C BPE tokenizer and
+the CUDA GPT behind an easy command-line interface. Build it with `make`
+(requires `gcc` and `nvcc`; override the GPU target with `make ARCH=sm_80`).
+Put `model.ckpt` and `model.tok` in the current directory or next to the
+binary, or point at them with `-m/--model`, `--tok`, or `BIRO_MODEL` /
+`BIRO_TOK`.
+
+```bash
+make biro
+
+./biro gen "def add(a, b):"                     # prompt + continuation
+./biro gen -n 300 -t 0.6 -k 20 "class Stack:"   # more conservative sampling
+./biro gen --only-new -f prompt.txt > out.py    # continuation only
+cat prompt.py | ./biro gen                      # prompt from stdin
+./biro repl                                     # interactive multi-line REPL
+./biro eval val.bin                             # loss + perplexity (2.17 / 8.78)
+./biro eval --text my_code.py                   # evaluate raw text
+./biro tokenize "def add(a, b):"                # text -> token IDs
+./biro tokenize -d "785 1234 99"                # token IDs -> text
+./biro info                                     # model/tokenizer/CUDA info
+./biro train train.bin val.bin out.ckpt 2600 1e-3 1337
+```
+
+`biro gen` options: `-n/--tokens` (default 200), `-t/--temp` (0.8; `0` =
+greedy), `-k/--top-k` (40; `0` = full vocabulary), `-s/--seed` (42),
+`-f/--file`, `-o/--output`, `--only-new`, `--no-stop`, `-q/--quiet`.
+Generated text goes to stdout and statistics to stderr. Sampling is identical
+to `gpt gen`, so `-f prompt.txt -n 180 -t 0.8 -k 40 -s 42` reproduces
+`samples/gen_a.txt` byte-for-byte.
+
+`biro repl` loads the model once and accepts multi-line prompts, submitted by
+a blank line. Commands: `:set tokens N`, `:set temp X`, `:set topk N`,
+`:set seed N`, `:reset`, `:cancel`, `:help`, `:quit`.
+
+`biro tokenize` needs only the tokenizer; `biro eval` accepts either uint16
+`.bin` shards (`val.bin`) or text (`--text`). Run `biro --help` or
+`biro <command> --help` for full usage.
+
 ## Build & run
 
 On a Colab T4 (CUDA 13.0, `/usr/local/cuda/bin/nvcc`):
 
 ```bash
 python3 download.py                              # ONLY Python step: fetch Python repo corpus
+make biro                                        # unified CLI: gen / repl / eval / tokenize / info / train
 gcc -O3 -o tok tokenizer.c                       # pure C byte-level BPE tokenizer
 nvcc -O3 -arch=sm_75 gpt.cu -o gpt               # pure CUDA C GPT
 
@@ -94,13 +137,19 @@ nvcc -O3 -arch=sm_75 gpt.cu -o gpt               # pure CUDA C GPT
 
 ./gpt train train.bin val.bin model.ckpt 2600 1e-3 1337
 
-# generate Python code: encode prompt -> sample -> decode
+# generate Python code with the CLI
+./biro gen -f prompt.txt -n 180 -t 0.8 -k 40 -s 42
+```
+
+Or run the equivalent lower-level pipeline:
+
+```bash
 ./tok encode model.tok prompt.txt prompt.bin
 ./gpt gen model.ckpt prompt.bin 180 0.8 40 gen.bin 42
 ./tok decode model.tok gen.bin gen.txt
 ```
 
-CLI:
+Lower-level binaries:
 
 ```
 tok train  corpus.txt vocab_size out.tok [max_chars]

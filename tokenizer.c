@@ -449,6 +449,90 @@ static int cmd_info(int argc, char **argv) {
     return 0;
 }
 
+// ===========================================================================
+//                      LIBRARY API (used by the biro CLI)
+// ===========================================================================
+// Compile with -DTOK_NO_MAIN to link this file as a library without the
+// standalone `tok` CLI's main().
+int bpe_load(const char *path) {
+    uint32_t nm = 0;
+    uint32_t *pairs = load_tokfile(path, &nm);
+    if (rtab) { free(rtab); rtab = NULL; rcap = 0; }
+    rank_build(pairs, nm);
+    free(DMA); free(DMB);
+    DMA = (uint32_t *)malloc(sizeof(uint32_t) * nm + 4);
+    DMB = (uint32_t *)malloc(sizeof(uint32_t) * nm + 4);
+    if (!DMA || !DMB) die("oom decode");
+    for (uint32_t i = 0; i < nm; i++) { DMA[i] = pairs[2 * i]; DMB[i] = pairs[2 * i + 1]; }
+    DNM = nm;
+    free(pairs);
+    return (int)(257u + nm);
+}
+
+size_t bpe_encode(const unsigned char *data, size_t n, uint16_t **out_out) {
+    if (!rtab) die("tokenizer not loaded");
+    uint16_t *out = (uint16_t *)malloc(sizeof(uint16_t) * (n + 4));
+    if (!out) die("oom encode");
+    size_t outn = 0, pos = 0, st, ln;
+    int kind;
+    uint16_t buf[CHUNK_LIMIT + 4];
+    while ((kind = next_chunk(data, n, &pos, &st, &ln)) != 0) {
+        if (kind == 2) { out[outn++] = 0; continue; }
+        int L = (int)ln;
+        for (int i = 0; i < L; i++) buf[i] = (uint16_t)(data[st + i] + 1);
+        while (L >= 2) {
+            int best = INT_MAX, bi = -1;
+            for (int i = 0; i + 1 < L; i++) {
+                int32_t r = rank_of(buf[i], buf[i + 1]);
+                if (r >= 0 && r < best) { best = r; bi = i; }
+            }
+            if (bi < 0) break;
+            uint16_t a = buf[bi], b = buf[bi + 1], nid = (uint16_t)(257 + best);
+            int j = 0, i = 0;
+            while (i < L) {
+                if (i + 1 < L && buf[i] == a && buf[i + 1] == b) { buf[j++] = nid; i += 2; }
+                else buf[j++] = buf[i++];
+            }
+            L = j;
+        }
+        for (int i = 0; i < L; i++) out[outn++] = buf[i];
+    }
+    *out_out = out;
+    return outn;
+}
+
+void bpe_decode_token(uint16_t id, FILE *out) { emit_token(id, out); }
+
+// Render a token's bytes into buf (no NUL terminator needed). Writes at most
+// cap bytes but always returns the full byte length, so callers can detect
+// truncation. A token expands to at most CHUNK_LIMIT bytes (or SEPLEN for 0).
+static size_t token_text_into(uint32_t id, char *buf, size_t cap, size_t pos) {
+    if (id == 0) {
+        int L = SEPLEN;
+        for (int i = 0; i < L; i++) { if (pos < cap) buf[pos] = SEP[i]; pos++; }
+        return pos;
+    }
+    if (id <= 256) {
+        if (pos < cap) buf[pos] = (char)(unsigned char)(id - 1);
+        return pos + 1;
+    }
+    uint32_t k = id - 257;
+    if (k >= DNM) {
+        if (pos < cap) buf[pos] = '?';
+        return pos + 1;
+    }
+    pos = token_text_into(DMA[k], buf, cap, pos);
+    return token_text_into(DMB[k], buf, cap, pos);
+}
+
+size_t bpe_token_text(uint16_t id, char *buf, size_t cap) {
+    return token_text_into(id, buf, cap, 0);
+}
+
+uint32_t bpe_vocab(void) { return 257u + DNM; }
+uint32_t bpe_nmerges(void) { return DNM; }
+
+#ifndef TOK_NO_MAIN
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "CuraGPT tokenizer (pure C byte-level BPE)\n"
@@ -465,3 +549,4 @@ int main(int argc, char **argv) {
     fprintf(stderr, "unknown command: %s\n", argv[1]);
     return 1;
 }
+#endif

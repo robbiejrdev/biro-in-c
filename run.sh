@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 python3 download.py                             # ONLY Python step: fetch Python repo corpus
 gcc -O3 -o tok tokenizer.c                      # pure C byte-level BPE tokenizer
 nvcc -O3 -arch=sm_75 gpt.cu -o gpt              # pure CUDA C GPT (no cuBLAS / frameworks)
+make -s biro                                    # unified CLI (biro gen / repl / eval / ...)
 
 ./tok train corpus/corpus.txt 4096 model.tok 32000000
 ./tok encode model.tok corpus/corpus.txt train.bin
